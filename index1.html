@@ -1,0 +1,1356 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>个人资产组合追踪看板</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    body {
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+    }
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+    /* 红涨绿跌 */
+    .text-gain { color: #e11d48; }
+    .text-loss { color: #16a34a; }
+    .text-flat { color: #64748b; }
+    .bg-gain-soft { background-color: #fff1f2; color: #be123c; border-color: #fecdd3; }
+    .bg-loss-soft { background-color: #f0fdf4; color: #15803d; border-color: #bbf7d0; }
+    .bg-flat-soft { background-color: #f8fafc; color: #475569; border-color: #e2e8f0; }
+
+    /* 拖动排序浮起效果 */
+    .drag-handle {
+      touch-action: pan-y;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    tr.is-dragging {
+      position: relative;
+      z-index: 30;
+      background-color: #ffffff !important;
+      box-shadow: 0 14px 28px -6px rgba(15, 23, 42, 0.18), 0 4px 10px -2px rgba(15, 23, 42, 0.08);
+      transform: scale(1.012);
+      outline: 2px solid #6366f1;
+      border-radius: 8px;
+      transition: transform 120ms ease, box-shadow 120ms ease;
+    }
+    /* 隐藏数字输入框上下箭头 */
+    input[type="number"]::-webkit-inner-spin-button,
+    input[type="number"]::-webkit-outer-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+    input[type="number"] {
+      -moz-appearance: textfield;
+    }
+  </style>
+</head>
+<body class="min-h-screen pb-12">
+  <!-- 顶部导航栏 -->
+  <header class="sticky top-0 z-20 bg-white/90 backdrop-blur border-b border-slate-200">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V8.625zM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V4.125z" />
+          </svg>
+        </div>
+        <div class="min-w-0">
+          <h1 class="text-base sm:text-lg font-bold text-slate-900 truncate">个人资产组合看板</h1>
+          <div class="flex items-center gap-2 text-xs text-slate-500">
+            <span class="inline-flex items-center gap-1 text-emerald-600 font-medium">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+              <span id="save-status-text">已自动保存至本地</span>
+            </span>
+            <span class="hidden sm:inline text-slate-300">|</span>
+            <span class="hidden sm:inline truncate" id="history-count-text">历史记录 0 / 2000 条</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 shrink-0">
+        <button id="btn-open-import" type="button" class="inline-flex items-center gap-1.5 px-3 py-2 text-xs sm:text-sm font-medium rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 transition">
+          <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5" />
+          </svg>
+          <span>导入快照</span>
+        </button>
+        <div class="relative">
+          <button id="btn-export-menu" type="button" class="inline-flex items-center gap-1.5 px-3 py-2 text-xs sm:text-sm font-medium rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 transition shadow-sm">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" />
+            </svg>
+            <span>导出 CSV</span>
+          </button>
+          <div id="export-dropdown" class="hidden absolute right-0 mt-2 w-48 rounded-xl bg-white shadow-lg border border-slate-200 py-1.5 z-30">
+            <button id="btn-export-assets" type="button" class="w-full text-left px-4 py-2 text-sm text-slate-700 hover:bg-slate-50">导出资产明细 (.csv)</button>
+            <button id="btn-export-history" type="button" class="w-full text-left px-4 py-2 text-sm text-slate-700 hover:bg-slate-50">导出收益历史 (.csv)</button>
+            <div class="my-1 border-t border-slate-100"></div>
+            <button id="btn-open-reset" type="button" class="w-full text-left px-4 py-2 text-sm text-rose-600 hover:bg-rose-50">清空 / 重置数据</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 space-y-6">
+    <!-- 本地存储提醒 -->
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-4 py-2.5 rounded-xl bg-amber-50/80 border border-amber-200/80 text-xs text-amber-800">
+      <div class="flex items-center gap-2">
+        <svg class="w-4 h-4 text-amber-600 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z" />
+        </svg>
+        <span>所有数据均自动保存在当前浏览器本地，清除浏览器数据会导致数据丢失，建议定期导出 CSV 备份。</span>
+      </div>
+      <span class="text-amber-700/80 shrink-0 tabular-nums" id="today-date-badge"></span>
+    </div>
+
+    <!-- 2. 汇总卡片 -->
+    <section class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+      <div class="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/80 shadow-sm">
+        <div class="text-xs font-medium text-slate-500">总资产（市值）</div>
+        <div id="kpi-total-value" class="mt-2 text-xl sm:text-2xl font-bold text-slate-900 tabular-nums">¥0.00</div>
+        <div id="kpi-asset-count" class="mt-1 text-xs text-slate-400">共 0 项资产</div>
+      </div>
+      <div class="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/80 shadow-sm">
+        <div class="text-xs font-medium text-slate-500">总成本</div>
+        <div id="kpi-total-cost" class="mt-2 text-xl sm:text-2xl font-bold text-slate-900 tabular-nums">¥0.00</div>
+        <div class="mt-1 text-xs text-slate-400">数量 × 成本价自动汇总</div>
+      </div>
+      <div class="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/80 shadow-sm">
+        <div class="text-xs font-medium text-slate-500">总持有收益</div>
+        <div id="kpi-total-pnl" class="mt-2 text-xl sm:text-2xl font-bold tabular-nums text-flat">¥0.00</div>
+        <div class="mt-1 text-xs text-slate-400">红涨绿跌 · 实时计算</div>
+      </div>
+      <div class="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/80 shadow-sm">
+        <div class="text-xs font-medium text-slate-500">总持有收益率</div>
+        <div id="kpi-total-return" class="mt-2 text-xl sm:text-2xl font-bold tabular-nums text-flat">0.00%</div>
+        <div class="mt-1 text-xs text-slate-400">每次保存自动记录今日快照</div>
+      </div>
+    </section>
+
+    <!-- 1. 资产明细表 -->
+    <section class="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+      <div class="px-4 sm:px-6 py-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h2 class="text-base font-bold text-slate-900">资产明细表</h2>
+          <p class="text-xs text-slate-500 mt-0.5">长按资产名称约 0.3 秒可拖动调整顺序；数量留空按 1 计算；成本金额与市值自动计算。</p>
+        </div>
+        <button id="btn-toggle-add" type="button" class="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-medium rounded-xl bg-slate-900 text-white hover:bg-slate-800 transition shrink-0">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
+          </svg>
+          <span>添加资产</span>
+        </button>
+      </div>
+
+      <!-- 添加资产表单 -->
+      <form id="add-asset-form" class="hidden px-4 sm:px-6 py-4 bg-slate-50 border-b border-slate-200/80">
+        <div class="grid grid-cols-2 sm:grid-cols-5 gap-3 items-end">
+          <div class="col-span-2 sm:col-span-1">
+            <label class="block text-xs font-medium text-slate-600 mb-1">资产名称 <span class="text-rose-500">*</span></label>
+            <input id="new-name" type="text" required placeholder="如：沪深300ETF" class="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-600 mb-1">数量（留空为 1）</label>
+            <input id="new-qty" type="number" step="any" min="0" placeholder="1" class="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 tabular-nums" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-600 mb-1">成本价 <span class="text-rose-500">*</span></label>
+            <input id="new-cost" type="number" step="any" min="0" required placeholder="0.00" class="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 tabular-nums" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-600 mb-1">现价 <span class="text-rose-500">*</span></label>
+            <input id="new-price" type="number" step="any" min="0" required placeholder="0.00" class="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 tabular-nums" />
+          </div>
+          <div class="col-span-2 sm:col-span-1 flex items-center gap-2">
+            <button type="submit" class="flex-1 px-4 py-2 text-sm font-medium rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 transition">确认添加</button>
+            <button id="btn-cancel-add" type="button" class="px-3 py-2 text-sm font-medium rounded-lg border border-slate-300 bg-white text-slate-600 hover:bg-slate-100 transition">取消</button>
+          </div>
+        </div>
+      </form>
+
+      <div class="overflow-x-auto">
+        <table class="w-full text-left border-collapse min-w-[820px]">
+          <thead>
+            <tr class="bg-slate-50/80 border-b border-slate-200 text-xs font-semibold text-slate-500">
+              <th class="py-3 pl-4 sm:pl-6 pr-2 w-44">资产名称 <span class="font-normal text-slate-400">(长按拖动)</span></th>
+              <th class="py-3 px-1.5 text-right w-[84px]">数量</th>
+              <th class="py-3 px-1.5 text-right w-[84px]">成本价</th>
+              <th class="py-3 px-1.5 text-right w-[84px]">现价</th>
+              <th class="py-3 px-2 text-right whitespace-nowrap">成本金额</th>
+              <th class="py-3 px-2 text-right whitespace-nowrap">市值</th>
+              <th class="py-3 px-2 text-right whitespace-nowrap">持有收益</th>
+              <th class="py-3 px-2 text-right whitespace-nowrap">持有收益率</th>
+              <th class="py-3 px-2 text-right whitespace-nowrap">回本需涨</th>
+              <th class="py-3 px-2 text-right whitespace-nowrap">占总资产</th>
+              <th class="py-3 pl-2 pr-4 sm:pr-6 text-center whitespace-nowrap w-14">操作</th>
+            </tr>
+          </thead>
+          <tbody id="asset-tbody" class="divide-y divide-slate-100 text-sm">
+          </tbody>
+        </table>
+      </div>
+      <div id="empty-assets-state" class="hidden py-12 text-center text-slate-400 text-sm">
+        暂无资产记录，点击右上角「添加资产」开始录入。
+      </div>
+    </section>
+
+    <!-- 3. 收益率走势图 & 4. 资产占比饼图 -->
+    <section class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <!-- 收益率走势图 -->
+      <div class="lg:col-span-2 bg-white rounded-2xl p-4 sm:p-6 border border-slate-200/80 shadow-sm flex flex-col">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+          <div>
+            <h2 class="text-base font-bold text-slate-900">收益率走势图</h2>
+            <p class="text-xs text-slate-500 mt-0.5">展示自身组合总持有收益率变化曲线</p>
+          </div>
+          <div class="inline-flex rounded-xl bg-slate-100 p-1 self-start sm:self-auto" role="tablist">
+            <button type="button" data-trend-view="daily" class="trend-tab px-3 py-1.5 text-xs font-medium rounded-lg transition bg-white text-slate-900 shadow-sm">每日</button>
+            <button type="button" data-trend-view="ytd" class="trend-tab px-3 py-1.5 text-xs font-medium rounded-lg transition text-slate-600 hover:text-slate-900">本年</button>
+            <button type="button" data-trend-view="1y" class="trend-tab px-3 py-1.5 text-xs font-medium rounded-lg transition text-slate-600 hover:text-slate-900">近一年</button>
+          </div>
+        </div>
+        <div class="relative h-72 w-full">
+          <canvas id="trendChart"></canvas>
+          <div id="trend-empty" class="hidden absolute inset-0 flex items-center justify-center text-sm text-slate-400">
+            当前视图暂无收益快照数据
+          </div>
+        </div>
+      </div>
+
+      <!-- 资产占比饼图 -->
+      <div class="bg-white rounded-2xl p-4 sm:p-6 border border-slate-200/80 shadow-sm flex flex-col">
+        <div class="mb-4">
+          <h2 class="text-base font-bold text-slate-900">资产占比分布</h2>
+          <p class="text-xs text-slate-500 mt-0.5">按各项资产市值占总资产比例绘制</p>
+        </div>
+        <div class="relative h-52 w-full">
+          <canvas id="allocationChart"></canvas>
+          <div id="pie-empty" class="hidden absolute inset-0 flex items-center justify-center text-sm text-slate-400">
+            暂无市值数据
+          </div>
+        </div>
+        <div id="pie-legend" class="mt-4 space-y-2 max-h-44 overflow-y-auto pr-1 text-xs"></div>
+      </div>
+    </section>
+
+    <!-- 5. 收益日历 -->
+    <section class="bg-white rounded-2xl p-4 sm:p-6 border border-slate-200/80 shadow-sm">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
+        <div>
+          <h2 class="text-base font-bold text-slate-900">收益日历</h2>
+          <p class="text-xs text-slate-500 mt-0.5">日收益为相对上一记录日的变化，月/年收益为对应周期末相对上周期末的累计变化</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-3">
+          <div class="inline-flex rounded-xl bg-slate-100 p-1">
+            <button type="button" data-cal-view="day" class="cal-tab px-3 py-1.5 text-xs font-medium rounded-lg transition bg-white text-slate-900 shadow-sm">日</button>
+            <button type="button" data-cal-view="month" class="cal-tab px-3 py-1.5 text-xs font-medium rounded-lg transition text-slate-600 hover:text-slate-900">月</button>
+            <button type="button" data-cal-view="year" class="cal-tab px-3 py-1.5 text-xs font-medium rounded-lg transition text-slate-600 hover:text-slate-900">年</button>
+          </div>
+          <div id="cal-nav-controls" class="flex items-center gap-1.5">
+            <button id="cal-prev" type="button" class="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-600" aria-label="上一周期">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5" /></svg>
+            </button>
+            <span id="cal-period-label" class="min-w-[96px] text-center text-sm font-semibold text-slate-800 tabular-nums"></span>
+            <button id="cal-next" type="button" class="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-600" aria-label="下一周期">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5" /></svg>
+            </button>
+          </div>
+          <div id="cal-summary-badge" class="px-3 py-1.5 rounded-xl border text-xs font-semibold tabular-nums bg-flat-soft">
+            累计：—
+          </div>
+        </div>
+      </div>
+
+      <div id="cal-content"></div>
+    </section>
+  </main>
+
+  <!-- 导入历史快照弹窗 -->
+  <div id="import-modal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-lg w-full shadow-xl border border-slate-200 overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+        <h3 class="text-base font-bold text-slate-900">导入历史收益快照</h3>
+        <button id="btn-close-import" type="button" class="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" /></svg>
+        </button>
+      </div>
+      <div class="p-5 space-y-3">
+        <p class="text-xs text-slate-500 leading-relaxed">
+          每行一条记录，格式为 <code class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-800">日期,总收益率%</code>（如 <code class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-800">2026-11-15,8.42%</code> 或 <code class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-800">2026-11-15,8.42</code>）。同日期将覆盖更新，最多保留 2000 条。
+        </p>
+        <textarea id="import-textarea" rows="8" placeholder="2026-11-01,6.15%&#10;2026-11-02,6.80%&#10;2026-11-03,5.92%" class="w-full p-3 text-sm font-mono bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500"></textarea>
+        <div id="import-feedback" class="text-xs hidden"></div>
+      </div>
+      <div class="px-5 py-3.5 bg-slate-50 border-t border-slate-100 flex items-center justify-end gap-2">
+        <button id="btn-cancel-import" type="button" class="px-4 py-2 text-sm font-medium rounded-xl border border-slate-300 bg-white text-slate-700 hover:bg-slate-100">取消</button>
+        <button id="btn-confirm-import" type="button" class="px-4 py-2 text-sm font-medium rounded-xl bg-indigo-600 text-white hover:bg-indigo-700">解析并导入</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 重置/清空确认弹窗 -->
+  <div id="reset-modal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full shadow-xl border border-slate-200 overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-100">
+        <h3 class="text-base font-bold text-slate-900">数据管理与重置</h3>
+      </div>
+      <div class="p-5 text-sm text-slate-600 space-y-2">
+        <p>请选择要执行的操作。清空后无法撤销，建议先导出 CSV 备份。</p>
+      </div>
+      <div class="px-5 py-3.5 bg-slate-50 border-t border-slate-100 flex flex-wrap items-center justify-end gap-2">
+        <button id="btn-cancel-reset" type="button" class="px-3.5 py-2 text-xs sm:text-sm font-medium rounded-xl border border-slate-300 bg-white text-slate-700 hover:bg-slate-100">取消</button>
+        <button id="btn-restore-demo" type="button" class="px-3.5 py-2 text-xs sm:text-sm font-medium rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100">恢复示例数据</button>
+        <button id="btn-clear-all" type="button" class="px-3.5 py-2 text-xs sm:text-sm font-medium rounded-xl bg-rose-600 text-white hover:bg-rose-700">清空全部数据</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast 提示 -->
+  <div id="toast" class="hidden fixed bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs sm:text-sm font-medium shadow-lg transition-opacity"></div>
+
+  <script>
+    (function () {
+      const STORAGE_KEY = 'portfolio_tracker_v2';
+      const LEGACY_STORAGE_KEY = 'portfolio_tracker_v1';
+      const MAX_HISTORY = 2000;
+      const PIE_COLORS = [
+        '#4f46e5', '#0ea5e9', '#10b981', '#f59e0b', '#ef4444',
+        '#8b5cf6', '#ec4899', '#14b8a6', '#f97316', '#6366f1'
+      ];
+
+      // 获取本地日期 YYYY-MM-DD
+      function getLocalDateStr(dateObj = new Date()) {
+        const y = dateObj.getFullYear();
+        const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+        const d = String(dateObj.getDate()).padStart(2, '0');
+        return `${y}-${m}-${d}`;
+      }
+
+      function createSampleData() {
+        const history = [];
+        const assets = [
+          { id: 'a1', name: '沪深300ETF', qty: 12000, cost: 3.85, price: 4.18 },
+          { id: 'a2', name: '纳斯达克100ETF', qty: 8000, cost: 1.42, price: 1.65 },
+          { id: 'a3', name: '黄金ETF', qty: 5000, cost: 5.10, price: 5.62 },
+          { id: 'a4', name: '中证红利ETF', qty: 10000, cost: 1.18, price: 1.12 },
+          { id: 'a5', name: '货币基金', qty: '', cost: 15000, price: 15000 }
+        ];
+        return { assets, history };
+      }
+
+      // 状态
+      let state = {
+        assets: [],
+        history: [],
+        trendView: 'daily',
+        calView: 'day',
+        calYear: new Date().getFullYear(),
+        calMonth: new Date().getMonth() + 1
+      };
+
+      let trendChartInstance = null;
+      let pieChartInstance = null;
+
+      // 读取本地存储
+      function loadState() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed.assets) && Array.isArray(parsed.history)) {
+              state.assets = parsed.assets;
+              state.history = normalizeHistory(parsed.history);
+              return;
+            }
+          }
+          const legacyRaw = localStorage.getItem(LEGACY_STORAGE_KEY);
+          if (legacyRaw) {
+            const parsed = JSON.parse(legacyRaw);
+            if (Array.isArray(parsed.assets)) {
+              state.assets = parsed.assets;
+              state.history = [];
+              upsertTodaySnapshot();
+              persistState();
+              return;
+            }
+          }
+        } catch (e) {
+          // 忽略存储读取异常
+        }
+        const sample = createSampleData();
+        state.assets = sample.assets;
+        state.history = normalizeHistory(sample.history);
+        upsertTodaySnapshot();
+        persistState();
+      }
+
+      function normalizeHistory(list) {
+        const map = new Map();
+        for (const item of list) {
+          if (item && typeof item.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(item.date)) {
+            const val = Number(item.returnRate);
+            if (Number.isFinite(val)) {
+              map.set(item.date, Number(val.toFixed(4)));
+            }
+          }
+        }
+        const sorted = Array.from(map.entries())
+          .map(([date, returnRate]) => ({ date, returnRate }))
+          .sort((a, b) => a.date.localeCompare(b.date));
+        if (sorted.length > MAX_HISTORY) {
+          return sorted.slice(sorted.length - MAX_HISTORY);
+        }
+        return sorted;
+      }
+
+      function persistState() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify({
+            assets: state.assets,
+            history: state.history
+          }));
+          const now = new Date();
+          const hh = String(now.getHours()).padStart(2, '0');
+          const mm = String(now.getMinutes()).padStart(2, '0');
+          const ss = String(now.getSeconds()).padStart(2, '0');
+          document.getElementById('save-status-text').textContent = `已自动保存 (${hh}:${mm}:${ss})`;
+        } catch (e) {
+          document.getElementById('save-status-text').textContent = '本地存储空间不足或不可用';
+        }
+        document.getElementById('history-count-text').textContent = `历史记录 ${state.history.length} / ${MAX_HISTORY} 条`;
+      }
+
+      function showToast(msg) {
+        const el = document.getElementById('toast');
+        el.textContent = msg;
+        el.classList.remove('hidden');
+        clearTimeout(el._timer);
+        el._timer = setTimeout(() => {
+          el.classList.add('hidden');
+        }, 2600);
+      }
+
+      // 计算单个及汇总指标
+      function computePortfolio() {
+        let totalCost = 0;
+        let totalValue = 0;
+
+        const rows = state.assets.map((asset) => {
+          const qtyRaw = asset.qty;
+          const qty = (qtyRaw === '' || qtyRaw === null || qtyRaw === undefined) ? 1 : Number(qtyRaw);
+          const validQty = Number.isFinite(qty) && qty >= 0 ? qty : 1;
+          const costPrice = Number(asset.cost) || 0;
+          const curPrice = Number(asset.price) || 0;
+
+          const costAmt = validQty * costPrice;
+          const marketVal = validQty * curPrice;
+          const pnl = marketVal - costAmt;
+          const returnRate = costAmt > 0 ? (pnl / costAmt) * 100 : 0;
+          let breakEvenPct = null;
+          if (pnl < -1e-9) {
+            breakEvenPct = marketVal > 0 ? ((costAmt - marketVal) / marketVal) * 100 : Infinity;
+          }
+
+          totalCost += costAmt;
+          totalValue += marketVal;
+
+          return {
+            ...asset,
+            effectiveQty: validQty,
+            costAmt,
+            marketVal,
+            pnl,
+            returnRate,
+            breakEvenPct
+          };
+        });
+
+        rows.forEach((r) => {
+          r.weight = totalValue > 0 ? (r.marketVal / totalValue) * 100 : 0;
+        });
+
+        const totalPnl = totalValue - totalCost;
+        const totalReturnRate = totalCost > 0 ? (totalPnl / totalCost) * 100 : 0;
+
+        return { rows, totalCost, totalValue, totalPnl, totalReturnRate };
+      }
+
+      function upsertTodaySnapshot() {
+        const { totalReturnRate } = computePortfolio();
+        const todayStr = getLocalDateStr();
+        const map = new Map(state.history.map((h) => [h.date, h.returnRate]));
+        map.set(todayStr, Number(totalReturnRate.toFixed(2)));
+        state.history = normalizeHistory(
+          Array.from(map.entries()).map(([date, returnRate]) => ({ date, returnRate }))
+        );
+      }
+
+      function saveAndRefresh(recordSnapshot = true) {
+        if (recordSnapshot) {
+          upsertTodaySnapshot();
+        }
+        persistState();
+        renderAll();
+      }
+
+      // 格式化函数
+      function fmtMoney(num) {
+        return '¥' + num.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      }
+      function fmtSignedMoney(num) {
+        const prefix = num > 0.0001 ? '+' : (num < -0.0001 ? '-' : '');
+        return prefix + '¥' + Math.abs(num).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      }
+      function fmtSignedPct(num) {
+        const prefix = num > 0.0001 ? '+' : '';
+        return `${prefix}${num.toFixed(2)}%`;
+      }
+      function getSignClass(num) {
+        if (num > 0.0001) return 'text-gain';
+        if (num < -0.0001) return 'text-loss';
+        return 'text-flat';
+      }
+
+      // 渲染汇总卡片
+      function renderKPIs(portfolio) {
+        document.getElementById('kpi-total-value').textContent = fmtMoney(portfolio.totalValue);
+        document.getElementById('kpi-asset-count').textContent = `共 ${portfolio.rows.length} 项资产`;
+        document.getElementById('kpi-total-cost').textContent = fmtMoney(portfolio.totalCost);
+
+        const pnlEl = document.getElementById('kpi-total-pnl');
+        pnlEl.textContent = fmtSignedMoney(portfolio.totalPnl);
+        pnlEl.className = `mt-2 text-xl sm:text-2xl font-bold tabular-nums ${getSignClass(portfolio.totalPnl)}`;
+
+        const retEl = document.getElementById('kpi-total-return');
+        retEl.textContent = fmtSignedPct(portfolio.totalReturnRate);
+        retEl.className = `mt-2 text-xl sm:text-2xl font-bold tabular-nums ${getSignClass(portfolio.totalReturnRate)}`;
+      }
+
+      // 渲染资产明细表
+      function renderTable(portfolio) {
+        const tbody = document.getElementById('asset-tbody');
+        const emptyEl = document.getElementById('empty-assets-state');
+        tbody.innerHTML = '';
+
+        if (portfolio.rows.length === 0) {
+          emptyEl.classList.remove('hidden');
+          return;
+        }
+        emptyEl.classList.add('hidden');
+
+        portfolio.rows.forEach((row, index) => {
+          const tr = document.createElement('tr');
+          tr.className = 'hover:bg-slate-50/80 transition-colors';
+          tr.dataset.id = row.id;
+          tr.dataset.index = String(index);
+
+          const signCls = getSignClass(row.pnl);
+          let breakEvenText = '已回本';
+          let breakEvenCls = 'text-slate-400';
+          if (row.breakEvenPct === Infinity) {
+            breakEvenText = '—';
+            breakEvenCls = 'text-slate-400';
+          } else if (row.breakEvenPct !== null) {
+            breakEvenText = `+${row.breakEvenPct.toFixed(2)}%`;
+            breakEvenCls = 'text-amber-600 font-medium';
+          }
+
+          tr.innerHTML = `
+            <td class="py-2.5 pl-4 sm:pl-6 pr-2">
+              <div class="drag-handle flex items-center gap-2 cursor-grab active:cursor-grabbing group" title="长按 0.3 秒拖动排序">
+                <svg class="w-4 h-4 text-slate-300 group-hover:text-slate-500 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 9h16.5m-16.5 6.75h16.5" />
+                </svg>
+                <input type="text" data-field="name" value="${escapeHtml(row.name)}" class="w-full min-w-[110px] px-2 py-1 text-sm font-medium text-slate-900 bg-transparent border border-transparent hover:border-slate-200 focus:bg-white focus:border-indigo-500 rounded-md focus:outline-none" />
+              </div>
+            </td>
+            <td class="py-2.5 px-1.5 w-[84px]">
+              <input type="number" step="any" min="0" data-field="qty" value="${row.qty === '' ? '' : row.qty}" placeholder="1" class="w-[78px] px-1 py-1 text-right text-sm tabular-nums bg-transparent border border-transparent hover:border-slate-200 focus:bg-white focus:border-indigo-500 rounded-md focus:outline-none" />
+            </td>
+            <td class="py-2.5 px-1.5 w-[84px]">
+              <input type="number" step="any" min="0" data-field="cost" value="${row.cost}" class="w-[78px] px-1 py-1 text-right text-sm tabular-nums bg-transparent border border-transparent hover:border-slate-200 focus:bg-white focus:border-indigo-500 rounded-md focus:outline-none" />
+            </td>
+            <td class="py-2.5 px-1.5 w-[84px]">
+              <input type="number" step="any" min="0" data-field="price" value="${row.price}" class="w-[78px] px-1 py-1 text-right text-sm tabular-nums bg-transparent border border-transparent hover:border-slate-200 focus:bg-white focus:border-indigo-500 rounded-md focus:outline-none" />
+            </td>
+            <td class="py-2.5 px-2 text-right tabular-nums whitespace-nowrap text-slate-600 bg-slate-50/50">${fmtMoney(row.costAmt)}</td>
+            <td class="py-2.5 px-2 text-right tabular-nums whitespace-nowrap font-medium text-slate-900 bg-slate-50/50">${fmtMoney(row.marketVal)}</td>
+            <td class="py-2.5 px-2 text-right tabular-nums whitespace-nowrap font-semibold ${signCls}">${fmtSignedMoney(row.pnl)}</td>
+            <td class="py-2.5 px-2 text-right tabular-nums whitespace-nowrap font-semibold ${signCls}">${fmtSignedPct(row.returnRate)}</td>
+            <td class="py-2.5 px-2 text-right tabular-nums whitespace-nowrap text-xs ${breakEvenCls}">${breakEvenText}</td>
+            <td class="py-2.5 px-2 text-right tabular-nums whitespace-nowrap text-slate-700">${row.weight.toFixed(2)}%</td>
+            <td class="py-2.5 pl-2 pr-4 sm:pr-6 text-center">
+              <button type="button" data-action="delete" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition" title="删除">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0" />
+                </svg>
+              </button>
+            </td>
+          `;
+          tbody.appendChild(tr);
+        });
+      }
+
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      // 渲染收益率走势图
+      function renderTrendChart() {
+        const today = new Date();
+        const currentYear = String(today.getFullYear());
+        const oneYearAgo = new Date(today);
+        oneYearAgo.setFullYear(oneYearAgo.getFullYear() - 1);
+        const oneYearAgoStr = getLocalDateStr(oneYearAgo);
+
+        let filtered = state.history;
+        if (state.trendView === 'ytd') {
+          filtered = state.history.filter((h) => h.date.startsWith(currentYear + '-'));
+        } else if (state.trendView === '1y') {
+          filtered = state.history.filter((h) => h.date >= oneYearAgoStr);
+        }
+
+        const emptyEl = document.getElementById('trend-empty');
+        if (filtered.length === 0) {
+          emptyEl.classList.remove('hidden');
+        } else {
+          emptyEl.classList.add('hidden');
+        }
+
+        const labels = filtered.map((h) => h.date.slice(5));
+        const fullDates = filtered.map((h) => h.date);
+        const values = filtered.map((h) => h.returnRate);
+
+        const ctx = document.getElementById('trendChart').getContext('2d');
+        if (trendChartInstance) {
+          trendChartInstance.destroy();
+        }
+
+        const gradient = ctx.createLinearGradient(0, 0, 0, 260);
+        gradient.addColorStop(0, 'rgba(79, 70, 229, 0.22)');
+        gradient.addColorStop(1, 'rgba(79, 70, 229, 0.0)');
+
+        trendChartInstance = new Chart(ctx, {
+          type: 'line',
+          data: {
+            labels,
+            datasets: [{
+              label: '组合总收益率',
+              data: values,
+              borderColor: '#4f46e5',
+              backgroundColor: gradient,
+              borderWidth: 2.5,
+              fill: true,
+              tension: 0.28,
+              pointRadius: filtered.length > 60 ? 0 : 3,
+              pointHoverRadius: 5,
+              pointBackgroundColor: '#4f46e5'
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            interaction: { mode: 'index', intersect: false },
+            plugins: {
+              legend: { display: false },
+              tooltip: {
+                callbacks: {
+                  title: (items) => items.length ? fullDates[items[0].dataIndex] : '',
+                  label: (item) => `总持有收益率: ${fmtSignedPct(item.parsed.y)}`
+                }
+              }
+            },
+            scales: {
+              x: {
+                grid: { display: false },
+                ticks: { maxTicksLimit: 8, color: '#64748b', font: { size: 11 } }
+              },
+              y: {
+                grid: { color: '#f1f5f9' },
+                ticks: {
+                  color: '#64748b',
+                  font: { size: 11 },
+                  callback: (v) => `${v}%`
+                }
+              }
+            }
+          }
+        });
+      }
+
+      // 渲染资产占比饼图
+      function renderPieChart(portfolio) {
+        const validRows = portfolio.rows.filter((r) => r.marketVal > 0);
+        const emptyEl = document.getElementById('pie-empty');
+        const legendEl = document.getElementById('pie-legend');
+        legendEl.innerHTML = '';
+
+        if (validRows.length === 0) {
+          emptyEl.classList.remove('hidden');
+          if (pieChartInstance) {
+            pieChartInstance.destroy();
+            pieChartInstance = null;
+          }
+          return;
+        }
+        emptyEl.classList.add('hidden');
+
+        const labels = validRows.map((r) => r.name);
+        const data = validRows.map((r) => r.marketVal);
+        const colors = validRows.map((_, i) => PIE_COLORS[i % PIE_COLORS.length]);
+
+        const ctx = document.getElementById('allocationChart').getContext('2d');
+        if (pieChartInstance) {
+          pieChartInstance.destroy();
+        }
+
+        pieChartInstance = new Chart(ctx, {
+          type: 'doughnut',
+          data: {
+            labels,
+            datasets: [{
+              data,
+              backgroundColor: colors,
+              borderWidth: 2,
+              borderColor: '#ffffff',
+              hoverOffset: 6
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            cutout: '62%',
+            plugins: {
+              legend: { display: false },
+              tooltip: {
+                callbacks: {
+                  label: (ctxItem) => {
+                    const row = validRows[ctxItem.dataIndex];
+                    return ` ${row.name}: ${row.weight.toFixed(2)}% (${fmtMoney(row.marketVal)})`;
+                  }
+                }
+              }
+            }
+          }
+        });
+
+        validRows.forEach((row, i) => {
+          const item = document.createElement('div');
+          item.className = 'flex items-center justify-between gap-2 py-1 border-b border-slate-100 last:border-b-0';
+          item.innerHTML = `
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background-color: ${colors[i]}"></span>
+              <span class="text-slate-700 font-medium truncate">${escapeHtml(row.name)}</span>
+            </div>
+            <div class="flex items-center gap-2.5 shrink-0 tabular-nums">
+              <span class="text-slate-900 font-semibold">${row.weight.toFixed(1)}%</span>
+              <span class="text-slate-500">${fmtMoney(row.marketVal)}</span>
+            </div>
+          `;
+          legendEl.appendChild(item);
+        });
+      }
+
+      // 收益日历计算与渲染
+      function renderCalendar() {
+        const container = document.getElementById('cal-content');
+        const labelEl = document.getElementById('cal-period-label');
+        const badgeEl = document.getElementById('cal-summary-badge');
+        const navEl = document.getElementById('cal-nav-controls');
+
+        const dailyDiffMap = new Map();
+        for (let i = 0; i < state.history.length; i++) {
+          const cur = state.history[i];
+          if (i === 0) {
+            dailyDiffMap.set(cur.date, null);
+          } else {
+            const prev = state.history[i - 1];
+            dailyDiffMap.set(cur.date, cur.returnRate - prev.returnRate);
+          }
+        }
+
+        const monthEndMap = new Map();
+        const monthFirstMap = new Map();
+        for (const h of state.history) {
+          const ym = h.date.slice(0, 7);
+          if (!monthFirstMap.has(ym)) monthFirstMap.set(ym, h.returnRate);
+          monthEndMap.set(ym, h.returnRate);
+        }
+        const sortedMonths = Array.from(monthEndMap.keys()).sort();
+
+        const yearEndMap = new Map();
+        const yearFirstMap = new Map();
+        for (const h of state.history) {
+          const y = h.date.slice(0, 4);
+          if (!yearFirstMap.has(y)) yearFirstMap.set(y, h.returnRate);
+          yearEndMap.set(y, h.returnRate);
+        }
+        const sortedYears = Array.from(yearEndMap.keys()).sort();
+
+        if (state.calView === 'day') {
+          navEl.classList.remove('hidden');
+          const y = state.calYear;
+          const m = state.calMonth;
+          const ymKey = `${y}-${String(m).padStart(2, '0')}`;
+          labelEl.textContent = `${y}年${String(m).padStart(2, '0')}月`;
+
+          let monthCum = null;
+          if (monthEndMap.has(ymKey)) {
+            const idx = sortedMonths.indexOf(ymKey);
+            if (idx > 0) {
+              monthCum = monthEndMap.get(ymKey) - monthEndMap.get(sortedMonths[idx - 1]);
+            } else {
+              monthCum = monthEndMap.get(ymKey) - monthFirstMap.get(ymKey);
+            }
+          }
+          setSummaryBadge(badgeEl, '本月累计', monthCum);
+
+          const firstDayOfMonth = new Date(y, m - 1, 1);
+          const daysInMonth = new Date(y, m, 0).getDate();
+          const startOffset = (firstDayOfMonth.getDay() + 6) % 7;
+
+          let html = `
+            <div class="grid grid-cols-7 gap-1 sm:gap-2 text-center text-xs font-medium text-slate-400 mb-2">
+              <div>一</div><div>二</div><div>三</div><div>四</div><div>五</div><div>六</div><div>日</div>
+            </div>
+            <div class="grid grid-cols-7 gap-1 sm:gap-2">
+          `;
+          for (let i = 0; i < startOffset; i++) {
+            html += `<div class="h-14 sm:h-16 rounded-xl bg-slate-50/40"></div>`;
+          }
+          const todayStr = getLocalDateStr();
+          for (let d = 1; d <= daysInMonth; d++) {
+            const dateStr = `${ymKey}-${String(d).padStart(2, '0')}`;
+            const hasRecord = dailyDiffMap.has(dateStr);
+            const diff = dailyDiffMap.get(dateStr);
+            const isToday = dateStr === todayStr;
+
+            let cellCls = 'bg-slate-50 border border-slate-100 text-slate-400';
+            let valText = '';
+            if (hasRecord) {
+              if (diff === null) {
+                cellCls = 'bg-flat-soft border';
+                valText = '基准';
+              } else if (diff > 0.0001) {
+                cellCls = 'bg-gain-soft border';
+                valText = fmtSignedPct(diff);
+              } else if (diff < -0.0001) {
+                cellCls = 'bg-loss-soft border';
+                valText = fmtSignedPct(diff);
+              } else {
+                cellCls = 'bg-flat-soft border';
+                valText = '0.00%';
+              }
+            }
+            const ringCls = isToday ? 'ring-2 ring-indigo-500 ring-offset-1' : '';
+            html += `
+              <div class="h-14 sm:h-16 rounded-xl px-0.5 py-1.5 sm:p-2 flex flex-col items-center justify-center gap-0.5 ${cellCls} ${ringCls}">
+                <div class="text-[11px] font-medium opacity-75 text-center leading-none tabular-nums">${d}</div>
+                ${valText ? `<div class="text-[10px] sm:text-xs font-bold text-center leading-tight tabular-nums tracking-tight whitespace-nowrap">${valText}</div>` : ''}
+              </div>
+            `;
+          }
+          html += `</div>`;
+          container.innerHTML = html;
+        } else if (state.calView === 'month') {
+          navEl.classList.remove('hidden');
+          const y = state.calYear;
+          const yKey = String(y);
+          labelEl.textContent = `${y}年`;
+
+          let yearCum = null;
+          if (yearEndMap.has(yKey)) {
+            const idx = sortedYears.indexOf(yKey);
+            if (idx > 0) {
+              yearCum = yearEndMap.get(yKey) - yearEndMap.get(sortedYears[idx - 1]);
+            } else {
+              yearCum = yearEndMap.get(yKey) - yearFirstMap.get(yKey);
+            }
+          }
+          setSummaryBadge(badgeEl, '本年累计', yearCum);
+
+          let html = `<div class="grid grid-cols-3 sm:grid-cols-4 gap-3">`;
+          for (let m = 1; m <= 12; m++) {
+            const ymKey = `${yKey}-${String(m).padStart(2, '0')}`;
+            let diff = null;
+            const hasMonth = monthEndMap.has(ymKey);
+            if (hasMonth) {
+              const idx = sortedMonths.indexOf(ymKey);
+              if (idx > 0) {
+                diff = monthEndMap.get(ymKey) - monthEndMap.get(sortedMonths[idx - 1]);
+              } else {
+                diff = monthEndMap.get(ymKey) - monthFirstMap.get(ymKey);
+              }
+            }
+            let cellCls = 'bg-slate-50 border border-slate-100 text-slate-400';
+            let valText = '—';
+            if (hasMonth && diff !== null) {
+              if (diff > 0.0001) {
+                cellCls = 'bg-gain-soft border';
+                valText = fmtSignedPct(diff);
+              } else if (diff < -0.0001) {
+                cellCls = 'bg-loss-soft border';
+                valText = fmtSignedPct(diff);
+              } else {
+                cellCls = 'bg-flat-soft border';
+                valText = '0.00%';
+              }
+            }
+            html += `
+              <div class="rounded-xl p-3.5 flex flex-col justify-between h-20 ${cellCls}">
+                <div class="text-xs font-semibold opacity-80">${m}月</div>
+                <div class="text-sm sm:text-base font-bold tabular-nums">${valText}</div>
+              </div>
+            `;
+          }
+          html += `</div>`;
+          container.innerHTML = html;
+        } else {
+          navEl.classList.add('hidden');
+          const totalHistCum = state.history.length > 0
+            ? state.history[state.history.length - 1].returnRate
+            : null;
+          setSummaryBadge(badgeEl, '当前总收益率', totalHistCum);
+
+          if (sortedYears.length === 0) {
+            container.innerHTML = `<div class="py-10 text-center text-sm text-slate-400">暂无年度收益记录</div>`;
+            return;
+          }
+          let html = `<div class="grid grid-cols-2 sm:grid-cols-4 gap-3">`;
+          sortedYears.forEach((yKey, idx) => {
+            const diff = idx > 0
+              ? yearEndMap.get(yKey) - yearEndMap.get(sortedYears[idx - 1])
+              : yearEndMap.get(yKey) - yearFirstMap.get(yKey);
+
+            let cellCls = 'bg-flat-soft border';
+            if (diff > 0.0001) cellCls = 'bg-gain-soft border';
+            else if (diff < -0.0001) cellCls = 'bg-loss-soft border';
+
+            html += `
+              <div class="rounded-xl p-4 flex flex-col justify-between h-24 ${cellCls}">
+                <div class="text-xs font-semibold opacity-80">${yKey} 年</div>
+                <div class="text-lg font-bold tabular-nums">${fmtSignedPct(diff)}</div>
+              </div>
+            `;
+          });
+          html += `</div>`;
+          container.innerHTML = html;
+        }
+      }
+
+      function setSummaryBadge(el, prefix, val) {
+        if (val === null || val === undefined || !Number.isFinite(val)) {
+          el.textContent = `${prefix}：—`;
+          el.className = 'px-3 py-1.5 rounded-xl border text-xs font-semibold tabular-nums bg-flat-soft';
+          return;
+        }
+        el.textContent = `${prefix}：${fmtSignedPct(val)}`;
+        if (val > 0.0001) {
+          el.className = 'px-3 py-1.5 rounded-xl border text-xs font-semibold tabular-nums bg-gain-soft';
+        } else if (val < -0.0001) {
+          el.className = 'px-3 py-1.5 rounded-xl border text-xs font-semibold tabular-nums bg-loss-soft';
+        } else {
+          el.className = 'px-3 py-1.5 rounded-xl border text-xs font-semibold tabular-nums bg-flat-soft';
+        }
+      }
+
+      function renderAll() {
+        const portfolio = computePortfolio();
+        renderKPIs(portfolio);
+        renderTable(portfolio);
+        renderTrendChart();
+        renderPieChart(portfolio);
+        renderCalendar();
+      }
+
+      // 表格内联编辑与删除
+      const tbody = document.getElementById('asset-tbody');
+      tbody.addEventListener('change', (e) => {
+        const input = e.target.closest('input[data-field]');
+        if (!input) return;
+        const tr = input.closest('tr');
+        const id = tr?.dataset.id;
+        const asset = state.assets.find((a) => a.id === id);
+        if (!asset) return;
+
+        const field = input.dataset.field;
+        if (field === 'name') {
+          const val = input.value.trim();
+          if (!val) {
+            showToast('资产名称不能为空');
+            input.value = asset.name;
+            return;
+          }
+          asset.name = val;
+        } else if (field === 'qty') {
+          const raw = input.value.trim();
+          if (raw === '') {
+            asset.qty = '';
+          } else {
+            const num = Number(raw);
+            if (!Number.isFinite(num) || num < 0) {
+              showToast('数量需为非负数');
+              input.value = asset.qty;
+              return;
+            }
+            asset.qty = num;
+          }
+        } else if (field === 'cost' || field === 'price') {
+          const num = Number(input.value);
+          if (input.value.trim() === '' || !Number.isFinite(num) || num < 0) {
+            showToast(field === 'cost' ? '成本价必填且不能为负' : '现价必填且不能为负');
+            input.value = asset[field];
+            return;
+          }
+          asset[field] = num;
+        }
+        saveAndRefresh(true);
+      });
+
+      tbody.addEventListener('click', (e) => {
+        const btn = e.target.closest('button[data-action="delete"]');
+        if (!btn) return;
+        const tr = btn.closest('tr');
+        const id = tr?.dataset.id;
+        state.assets = state.assets.filter((a) => a.id !== id);
+        saveAndRefresh(true);
+        showToast('已删除该项资产并更新今日快照');
+      });
+
+      // 7. 长按资产名称约 0.3 秒拖动排序
+      let dragState = null;
+
+      tbody.addEventListener('pointerdown', (e) => {
+        const handle = e.target.closest('.drag-handle');
+        if (!handle) return;
+        if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return;
+        const tr = handle.closest('tr');
+        if (!tr) return;
+
+        const startX = e.clientX;
+        const startY = e.clientY;
+        const pointerId = e.pointerId;
+
+        const timer = setTimeout(() => {
+          if (document.activeElement && document.activeElement.tagName === 'INPUT') {
+            document.activeElement.blur();
+          }
+          tr.classList.add('is-dragging');
+          dragState = {
+            active: true,
+            draggedId: tr.dataset.id,
+            tr,
+            pointerId
+          };
+          try { handle.setPointerCapture(pointerId); } catch (_) {}
+        }, 300);
+
+        function onMove(ev) {
+          if (!dragState) {
+            if (Math.hypot(ev.clientX - startX, ev.clientY - startY) > 6) {
+              clearTimeout(timer);
+              cleanupTempListeners();
+            }
+            return;
+          }
+          ev.preventDefault();
+          const rows = Array.from(tbody.querySelectorAll('tr'));
+          for (const candidate of rows) {
+            if (candidate === dragState.tr) continue;
+            const rect = candidate.getBoundingClientRect();
+            const midY = rect.top + rect.height / 2;
+            if (ev.clientY >= rect.top && ev.clientY <= rect.bottom) {
+              if (ev.clientY < midY) {
+                tbody.insertBefore(dragState.tr, candidate);
+              } else {
+                tbody.insertBefore(dragState.tr, candidate.nextSibling);
+              }
+              break;
+            }
+          }
+        }
+
+        function cleanupTempListeners() {
+          window.removeEventListener('pointermove', onMove);
+          window.removeEventListener('pointerup', onUp);
+          window.removeEventListener('pointercancel', onUp);
+        }
+
+        function onUp() {
+          clearTimeout(timer);
+          cleanupTempListeners();
+          if (dragState && dragState.active) {
+            dragState.tr.classList.remove('is-dragging');
+            const orderedIds = Array.from(tbody.querySelectorAll('tr')).map((r) => r.dataset.id);
+            const map = new Map(state.assets.map((a) => [a.id, a]));
+            state.assets = orderedIds.map((id) => map.get(id)).filter(Boolean);
+            dragState = null;
+            saveAndRefresh(false);
+            showToast('已保存新的资产排序');
+          }
+        }
+
+        window.addEventListener('pointermove', onMove, { passive: false });
+        window.addEventListener('pointerup', onUp);
+        window.addEventListener('pointercancel', onUp);
+      });
+
+      // 添加资产交互
+      const addForm = document.getElementById('add-asset-form');
+      document.getElementById('btn-toggle-add').addEventListener('click', () => {
+        addForm.classList.toggle('hidden');
+        if (!addForm.classList.contains('hidden')) {
+          document.getElementById('new-name').focus();
+        }
+      });
+      document.getElementById('btn-cancel-add').addEventListener('click', () => {
+        addForm.classList.add('hidden');
+        addForm.reset();
+      });
+      addForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const name = document.getElementById('new-name').value.trim();
+        const qtyRaw = document.getElementById('new-qty').value.trim();
+        const costRaw = document.getElementById('new-cost').value.trim();
+        const priceRaw = document.getElementById('new-price').value.trim();
+
+        if (!name || costRaw === '' || priceRaw === '') {
+          showToast('请填写资产名称、成本价和现价');
+          return;
+        }
+        const cost = Number(costRaw);
+        const price = Number(priceRaw);
+        const qty = qtyRaw === '' ? '' : Number(qtyRaw);
+        if (cost < 0 || price < 0 || (qty !== '' && (!Number.isFinite(qty) || qty < 0))) {
+          showToast('价格与数量不能为负数');
+          return;
+        }
+
+        state.assets.push({
+          id: 'asset_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+          name,
+          qty,
+          cost,
+          price
+        });
+        addForm.reset();
+        addForm.classList.add('hidden');
+        saveAndRefresh(true);
+        showToast('已添加资产并记录今日收益率');
+      });
+
+      // 走势图视图切换
+      document.querySelectorAll('.trend-tab').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.trendView = btn.dataset.trendView;
+          document.querySelectorAll('.trend-tab').forEach((b) => {
+            const active = b === btn;
+            b.className = active
+              ? 'trend-tab px-3 py-1.5 text-xs font-medium rounded-lg transition bg-white text-slate-900 shadow-sm'
+              : 'trend-tab px-3 py-1.5 text-xs font-medium rounded-lg transition text-slate-600 hover:text-slate-900';
+          });
+          renderTrendChart();
+        });
+      });
+
+      // 收益日历视图与周期切换
+      document.querySelectorAll('.cal-tab').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.calView = btn.dataset.calView;
+          document.querySelectorAll('.cal-tab').forEach((b) => {
+            const active = b === btn;
+            b.className = active
+              ? 'cal-tab px-3 py-1.5 text-xs font-medium rounded-lg transition bg-white text-slate-900 shadow-sm'
+              : 'cal-tab px-3 py-1.5 text-xs font-medium rounded-lg transition text-slate-600 hover:text-slate-900';
+          });
+          renderCalendar();
+        });
+      });
+
+      document.getElementById('cal-prev').addEventListener('click', () => {
+        if (state.calView === 'day') {
+          state.calMonth -= 1;
+          if (state.calMonth < 1) {
+            state.calMonth = 12;
+            state.calYear -= 1;
+          }
+        } else if (state.calView === 'month') {
+          state.calYear -= 1;
+        }
+        renderCalendar();
+      });
+
+      document.getElementById('cal-next').addEventListener('click', () => {
+        if (state.calView === 'day') {
+          state.calMonth += 1;
+          if (state.calMonth > 12) {
+            state.calMonth = 1;
+            state.calYear += 1;
+          }
+        } else if (state.calView === 'month') {
+          state.calYear += 1;
+        }
+        renderCalendar();
+      });
+
+      // 导入历史快照弹窗
+      const importModal = document.getElementById('import-modal');
+      const importFeedback = document.getElementById('import-feedback');
+      function closeImportModal() {
+        importModal.classList.add('hidden');
+        importFeedback.classList.add('hidden');
+      }
+      document.getElementById('btn-open-import').addEventListener('click', () => {
+        importModal.classList.remove('hidden');
+      });
+      document.getElementById('btn-close-import').addEventListener('click', closeImportModal);
+      document.getElementById('btn-cancel-import').addEventListener('click', closeImportModal);
+
+      document.getElementById('btn-confirm-import').addEventListener('click', () => {
+        const text = document.getElementById('import-textarea').value.trim();
+        if (!text) {
+          importFeedback.textContent = '请粘贴至少一条记录';
+          importFeedback.className = 'text-xs text-rose-600';
+          return;
+        }
+        const lines = text.split(/\r?\n/);
+        const imported = [];
+        let skipped = 0;
+
+        for (const rawLine of lines) {
+          const line = rawLine.trim();
+          if (!line) continue;
+          const parts = line.split(/[,，\t]+/);
+          if (parts.length < 2) {
+            skipped++;
+            continue;
+          }
+          const dateStr = parts[0].trim();
+          const valStr = parts[1].trim().replace(/%$/, '');
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+            skipped++;
+            continue;
+          }
+          const num = Number(valStr);
+          if (!Number.isFinite(num)) {
+            skipped++;
+            continue;
+          }
+          imported.push({ date: dateStr, returnRate: num });
+        }
+
+        if (imported.length === 0) {
+          importFeedback.textContent = '未识别到有效格式，请检查是否为「YYYY-MM-DD,收益率%」';
+          importFeedback.className = 'text-xs text-rose-600';
+          return;
+        }
+
+        const merged = [...state.history, ...imported];
+        state.history = normalizeHistory(merged);
+        persistState();
+        renderAll();
+        closeImportModal();
+        document.getElementById('import-textarea').value = '';
+        showToast(`成功导入 ${imported.length} 条记录${skipped > 0 ? `（跳过 ${skipped} 条无效行）` : ''}`);
+      });
+
+      // 导出 CSV 下拉菜单
+      const exportBtn = document.getElementById('btn-export-menu');
+      const exportDropdown = document.getElementById('export-dropdown');
+      exportBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        exportDropdown.classList.toggle('hidden');
+      });
+      document.addEventListener('click', () => {
+        exportDropdown.classList.add('hidden');
+      });
+
+      function downloadCsv(filename, csvRows) {
+        const bom = '\uFEFF';
+        const content = bom + csvRows.map((r) =>
+          r.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(',')
+        ).join('\r\n');
+        const blob = new Blob([content], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      }
+
+      document.getElementById('btn-export-assets').addEventListener('click', () => {
+        const portfolio = computePortfolio();
+        const header = ['资产名称', '数量', '成本价', '现价', '成本金额', '市值', '持有收益', '持有收益率(%)', '回本需涨(%)', '占总资产比例(%)'];
+        const rows = portfolio.rows.map((r) => [
+          r.name,
+          r.effectiveQty,
+          r.cost,
+          r.price,
+          r.costAmt.toFixed(2),
+          r.marketVal.toFixed(2),
+          r.pnl.toFixed(2),
+          r.returnRate.toFixed(2),
+          r.breakEvenPct === null ? '0.00' : (r.breakEvenPct === Infinity ? '' : r.breakEvenPct.toFixed(2)),
+          r.weight.toFixed(2)
+        ]);
+        downloadCsv(`资产明细_${getLocalDateStr()}.csv`, [header, ...rows]);
+        showToast('已导出资产明细 CSV');
+      });
+
+      document.getElementById('btn-export-history').addEventListener('click', () => {
+        const header = ['日期', '总收益率%'];
+        const rows = state.history.map((h) => [h.date, `${h.returnRate.toFixed(2)}%`]);
+        downloadCsv(`收益历史快照_${getLocalDateStr()}.csv`, [header, ...rows]);
+        showToast('已导出收益历史 CSV');
+      });
+
+      // 重置/清空弹窗
+      const resetModal = document.getElementById('reset-modal');
+      document.getElementById('btn-open-reset').addEventListener('click', () => {
+        resetModal.classList.remove('hidden');
+      });
+      document.getElementById('btn-cancel-reset').addEventListener('click', () => {
+        resetModal.classList.add('hidden');
+      });
+      document.getElementById('btn-restore-demo').addEventListener('click', () => {
+        const sample = createSampleData();
+        state.assets = sample.assets;
+        state.history = normalizeHistory(sample.history);
+        saveAndRefresh(true);
+        resetModal.classList.add('hidden');
+        showToast('已恢复示例数据');
+      });
+      document.getElementById('btn-clear-all').addEventListener('click', () => {
+        state.assets = [];
+        state.history = [];
+        persistState();
+        renderAll();
+        resetModal.classList.add('hidden');
+        showToast('已清空全部本地数据');
+      });
+
+      // 初始化
+      document.getElementById('today-date-badge').textContent = `今日：${getLocalDateStr()}`;
+      loadState();
+      renderAll();
+    })();
+  </script>
+</body>
+</html>
